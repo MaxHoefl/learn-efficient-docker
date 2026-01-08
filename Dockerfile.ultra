@@ -1,0 +1,85 @@
+# Strategy 3: Ultra-Optimized Alpine + All Techniques
+# Combines all optimization techniques for minimum size
+
+FROM python:3.13-alpine AS builder
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Install build dependencies
+RUN apk add --no-cache \
+    gcc \
+    musl-dev \
+    linux-headers \
+    freetds-dev \
+    unixodbc-dev
+
+# Install uv
+RUN pip install --no-cache-dir uv
+
+WORKDIR /app
+
+# Install minimal dependencies
+RUN uv venv && uv pip install --no-cache \
+    fastapi \
+    loguru \
+    pydantic \
+    pymssql \
+    python-dotenv \
+    sqlalchemy \
+    uvicorn[standard]
+
+# Strip debug symbols from compiled extensions
+RUN find /app/.venv -name "*.so" -exec strip {} \; || true
+
+# Remove unnecessary files
+RUN find /app/.venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true && \
+    find /app/.venv -type d -name "tests" -exec rm -rf {} + 2>/dev/null || true && \
+    find /app/.venv -type d -name "test" -exec rm -rf {} + 2>/dev/null || true && \
+    find /app/.venv -type f -name "*.pyc" -delete 2>/dev/null || true && \
+    find /app/.venv -type f -name "*.pyo" -delete 2>/dev/null || true && \
+    find /app/.venv -type f -name "*.pyx" -delete 2>/dev/null || true && \
+    find /app/.venv -type f -name "*.c" -delete 2>/dev/null || true
+
+# Final stage - use distroless-like approach
+FROM python:3.13-alpine
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+# Install only essential runtime dependencies
+RUN apk add --no-cache \
+    freetds \
+    unixodbc \
+    libgcc \
+    && rm -rf /var/cache/apk/* \
+    && rm -rf /tmp/*
+
+WORKDIR /app
+
+# Copy virtual environment from builder
+COPY --from=builder /app/.venv /app/.venv
+
+# Copy application code
+COPY app ./app
+COPY main.py ./
+
+# Compile Python bytecode for faster startup
+RUN python -m compileall -b /app && \
+    find /app -name "*.py" -type f -delete && \
+    find /app -name "*.pyc" -type f -exec mv {} {}.bak \; && \
+    find /app -name "*.pyc.bak" -type f | while read f; do mv "$f" "${f%.bak}"; done || true
+
+# Create non-root user for security
+RUN addgroup -g 1000 appuser && \
+    adduser -D -u 1000 -G appuser appuser && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
+EXPOSE 8000
+
+CMD ["python", "main.py"]

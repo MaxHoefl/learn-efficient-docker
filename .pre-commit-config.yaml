@@ -1,0 +1,22 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.11
+    hooks:
+      # Run the formatter
+      - id: ruff-format
+      # Run the linter
+      - id: ruff
+        args: [--fix]
+
+  - repo: https://github.com/facebook/pyrefly-pre-commit
+    rev: 0.47.0
+    hooks:
+      - id: pyrefly-check
+        additional_dependencies:
+          - fastapi>=0.128.0
+          - pydantic>=2.12.5
+          - sqlalchemy>=2.0.45
+          - uvicorn>=0.40.0
+          - python-dotenv>=1.2.1
+          - pymssql>=2.3.11
+          - loguru>=0.7.3
